@@ -21,6 +21,11 @@ Ogni sottopackage è indipendente: si importa solo ciò che serve e si compilano
 | `storagex` | interfaccia `Storage`, `Local` (scrittura atomica, limite dimensione, estensioni ammesse), `Policy.SafeName`, `ValidKey`, `NewKey`, `ExtFromMIME` | `localfs` di heroquest-studio e `LocalStorage` di quota-zero |
 | `authx/totp` | `Generate`, `Validate`, `Code` (RFC 6238, compatibile con le app di autenticazione) | `auth/totp.go` di visto-easy |
 | `storagex/s3` | **modulo separato** (richiede Go 1.23): `Presigner` per URL firmati di upload/download su S3/MinIO, `ConfigFromEnv`, `Key`, `SafeFileName` | `storage/presign.go` di visto-easy |
+| `logx` | `Setup`/`FromEnv`/`New` (slog JSON in produzione, testo in sviluppo, `LOG_LEVEL`, campi `app`/`env`), `RedactHandler` (oscura password/token/cookie, maschera email, anonimizza IP, toglie credenziali dagli URI), `Middleware` (request ID, una riga per richiesta), `FromContext` | `log.Printf` sparsi, il logger di qr-menu, i log con email e IP in chiaro |
+| `authx/session` | `Signer` (cookie firmati HMAC con scadenza), `RefreshCookie` (refresh token in cookie HttpOnly), `CSRF` (controllo origine + token double submit) | i token in `localStorage` di mana-wise, visto-easy e quota-zero; il `Signer` di heroquest-studio |
+| `oauthx` | `Provider` estendibile, `Google`, `Discord`, `GitHub`, `NewOIDC`/`DiscoverOIDC` (qualunque IdP OpenID Connect), `NewOAuth2` (provider solo OAuth2), `Flow` (PKCE + state firmato), `ProvidersFromEnv` | `adapters/identity/oauth.go` di heroquest-studio |
+| `authx/onetime` | link monouso hashati con scopo e scadenza (`VerifyEmail`, `ResetPassword`, `Invite`, `MagicLink`), `Store` con `Take` atomico, `Memory` | i token di reset/verifica di mana-wise e visto-easy |
+| `authx/lockout` | blocco dell'account dopo N fallimenti con raddoppio fino a 24h | il `Limiter` dei login di heroquest-studio |
 
 ## Esempi
 
@@ -92,6 +97,80 @@ dentro l'app (Mongo giù, panic, riavvii). Le variabili `OPS_*` sono separate da
 Per creare il bot: @BotFather → `/newbot` → token; aggiungi il bot alla chat o al gruppo,
 scrivi un messaggio e leggi il `chat.id` da `https://api.telegram.org/bot<TOKEN>/getUpdates`.
 
+## Log
+
+```go
+logger := logx.Setup("mia-app") // LOG_LEVEL, LOG_FORMAT, ENVIRONMENT; anche log.Printf passa da qui
+r.Use(logx.Middleware(logger, logx.MiddlewareOptions{SkipPaths: []string{"/healthz"}, TrustProxy: true}))
+
+logx.FromContext(r.Context()).Info("ordine creato", "id", id, "email", u.Email) // email → "m***@example.com"
+```
+
+In produzione ogni riga è JSON con `app`, `env`, `request_id`: Alloy la manda a Loki e in Grafana
+si filtra per app o per richiesta. Il mascheramento è attivo di default:
+
+| Cosa | Diventa |
+|------|---------|
+| chiavi con `password`, `secret`, `token`, `authorization`, `cookie`, `api_key`, `private_key`; `otp`, `pin` | `[REDACTED]` |
+| chiavi `ip`, `client_ip`, `remote_addr`, `ip_address` | IPv4 con ultimo byte a 0, IPv6 al /48 |
+| email in qualunque stringa, anche nel messaggio | `m***@example.com` |
+| `Bearer …`, JWT, `mongodb+srv://utente:password@…` | `[REDACTED]` |
+
+La riga di ogni richiesta registra il percorso **senza query string** (può contenere token).
+
+## Sessione, CSRF e login
+
+Per le SPA: l'access token resta **in memoria**, il refresh token va in un cookie HttpOnly che
+JavaScript non può leggere (un XSS non ruba più la sessione).
+
+```go
+rc := session.RefreshCookie{Secure: prod, Path: "/api/auth"}
+rc.Set(w, refresh, 7*24*time.Hour) // login: nel JSON restituisci solo l'access token
+token := rc.Get(r)                 // POST /api/auth/refresh
+rc.Clear(w)                        // logout
+
+r.Use(session.CSRF(session.CSRFOptions{Secure: prod, Exempt: isWebhook}))
+// il frontend legge il cookie "csrf_token" e lo rimanda in X-CSRF-Token;
+// nei template: {{ .CSRF }} con session.CSRFToken(r), con htmx hx-headers sul <body>
+```
+
+Accesso con provider esterni (PKCE + state firmato):
+
+```go
+signer, _ := session.NewSigner(os.Getenv("SESSION_SECRET"), prod)
+ps, _ := oauthx.ProvidersFromEnv(ctx, "https://app.example.com/auth/callback")
+flow := oauthx.NewFlow(signer, ps...)
+r.Get("/auth/login/{p}", func(w http.ResponseWriter, r *http.Request) { _ = flow.Start(w, r, chi.URLParam(r, "p")) })
+r.Get("/auth/callback/{p}", func(w http.ResponseWriter, r *http.Request) {
+	u, err := flow.Finish(w, r, chi.URLParam(r, "p"))
+	// collega con u.Provider+u.Subject; usa u.Email per account esistenti solo se u.EmailVerified
+})
+```
+
+| Variabile | Provider |
+|-----------|----------|
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Discord |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub |
+| `OIDC_NAME`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | qualunque IdP OpenID Connect (Microsoft, Zitadel, Keycloak, l'IdP di un cliente) |
+
+Un provider nuovo solo OAuth2 si aggiunge con `oauthx.NewOAuth2(nome, endpoints, cfg, scope, leggiUtente)`.
+
+Link monouso e blocco account:
+
+```go
+tokens := onetime.New(store, 30*time.Minute)
+tok, _ := tokens.Issue(ctx, onetime.ResetPassword, user.ID) // nel DB solo l'hash
+userID, err := tokens.Redeem(ctx, onetime.ResetPassword, tok) // ErrInvalid, ErrExpired
+
+locks := lockout.New(5, 15*time.Minute, 15*time.Minute)
+if ok, wait := locks.Allowed(email); !ok { /* 429 + Retry-After */ }
+```
+
+Lo `Store` con Mongo sono due metodi: `InsertOne` in `Save` e `FindOneAndDelete({purpose, hash})`
+in `Take` (restituendo `onetime.ErrNotFound` se manca), più un indice TTL su `expires_at`
+(`mongox.EnsureIndexes`) che pulisce i link mai usati.
+
 ## File
 
 ```go
@@ -144,6 +223,7 @@ Versioni: semver con tag `vX.Y.Z`. Fino a `v1` le API possono cambiare tra versi
 
 ## Versioni
 
+- **v0.4.0**: `logx`, `authx/session`, `oauthx`, `authx/onetime`, `authx/lockout` (solo libreria standard, nessuna dipendenza nuova).
 - **v0.3.0** (+ `storagex/s3/v0.1.0`): `storagex`, `authx/totp`, modulo `storagex/s3`.
 - **v0.2.0**: `mailx`, `notifyx`, `mw.RealIP`, `mw.Recover`, `CORSOptions.RejectDisallowedPreflight`;
   `httpx.ClientIP` usa l'ultimo X-Forwarded-For (prima il primo, falsificabile);

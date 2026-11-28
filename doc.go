@@ -9,6 +9,11 @@
 //   - httpx:  risposte/decodifica JSON, IP client, avvio server con graceful shutdown
 //   - mw:     middleware HTTP (header di sicurezza, CORS, rate limit, IP reale, recover)
 //   - authx:  JWT access/refresh, hash password bcrypt, token casuali
+//     (authx/session: cookie firmati, refresh token HttpOnly, CSRF;
+//     authx/onetime: link monouso; authx/lockout: blocco dopo troppi tentativi;
+//     authx/totp: codici per le app di autenticazione)
+//   - oauthx: accesso con Google, Discord, GitHub o qualunque provider OIDC
+//   - logx:   log strutturati con slog e mascheramento dei dati personali
 //   - mailx:  email via Resend o SMTP
 //   - notifyx: Telegram e avvisi operativi
 //   - storagex: file locali con nomi sicuri e scrittura atomica
