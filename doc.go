@@ -14,6 +14,7 @@
 //     authx/totp: codici per le app di autenticazione)
 //   - oauthx: accesso con Google, Discord, GitHub o qualunque provider OIDC
 //   - logx:   log strutturati con slog e mascheramento dei dati personali
+//   - privacyx: diritti GDPR (export, cancellazione), pseudonimi, conservazione, informativa
 //   - mailx:  email via Resend o SMTP
 //   - notifyx: Telegram e avvisi operativi
 //   - storagex: file locali con nomi sicuri e scrittura atomica

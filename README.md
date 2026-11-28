@@ -26,6 +26,7 @@ Ogni sottopackage è indipendente: si importa solo ciò che serve e si compilano
 | `oauthx` | `Provider` estendibile, `Google`, `Discord`, `GitHub`, `NewOIDC`/`DiscoverOIDC` (qualunque IdP OpenID Connect), `NewOAuth2` (provider solo OAuth2), `Flow` (PKCE + state firmato), `ProvidersFromEnv` | `adapters/identity/oauth.go` di heroquest-studio |
 | `authx/onetime` | link monouso hashati con scopo e scadenza (`VerifyEmail`, `ResetPassword`, `Invite`, `MagicLink`), `Store` con `Take` atomico, `Memory` | i token di reset/verifica di mana-wise e visto-easy |
 | `authx/lockout` | blocco dell'account dopo N fallimenti con raddoppio fino a 24h | il `Limiter` dei login di heroquest-studio |
+| `privacyx` | `Registry` per esportazione dei dati (`Export`, `ExportHandler`) e cancellazione a passi (`Erase`, `EraseAll`), `Pseudonym` per i dati da conservare senza identità, `Retention`, `Policy`/`RenderPolicy` (pagina di informativa artt. 13-14) | le pagine privacy scritte a mano, gli export e le cancellazioni assenti o parziali |
 
 ## Esempi
 
@@ -171,6 +172,39 @@ Lo `Store` con Mongo sono due metodi: `InsertOne` in `Save` e `FindOneAndDelete(
 in `Take` (restituendo `onetime.ErrNotFound` se manca), più un indice TTL su `expires_at`
 (`mongox.EnsureIndexes`) che pulisce i link mai usati.
 
+## Privacy (GDPR)
+
+```go
+priv := privacyx.New("quota-zero").
+	Export("profilo", users.ExportByID).
+	Export("spese", expenses.ExportByUser).
+	Erase("sessioni", sessions.DeleteByUser). // passi idempotenti, in ordine
+	Erase("profilo", users.Delete)           // il profilo per ultimo
+
+r.Get("/api/v1/me/export", priv.ExportHandler(currentUserID).ServeHTTP) // file JSON da scaricare
+rep, err := priv.EraseAll(ctx, userID) // si ferma al primo errore: richiamarla completa il lavoro
+
+// dati da conservare per legge (es. contabilità) senza identificare la persona
+autore := privacyx.Pseudonym(os.Getenv("PSEUDONYM_SECRET"), "condomino", user.Email)
+
+// conservazione automatica con indici TTL
+_ = mongox.EnsureRetention(ctx, db,
+	privacyx.Retention{Collection: "audit_log", Field: "created_at", After: 180 * 24 * time.Hour, Reason: "sicurezza"},
+)
+
+// pagina di informativa generata da una struttura dati
+_ = privacyx.RenderPolicy(w, privacyx.Policy{ /* titolare, finalità, fornitori, conservazione, cookie */ })
+```
+
+`RenderPolicy` produce un **modello**: il testo va rivisto da chi segue la privacy del titolare
+prima di pubblicarlo. Quando l'app è gestita per un cliente (es. visto-easy per un'agenzia), il
+titolare è il cliente e `Processor` indica chi gestisce la piattaforma (art. 28).
+
+Fornitori comuni dell'infrastruttura, da adattare in `Recipients`: MongoDB Atlas (database),
+Cloudflare (rete e protezione), Resend (email), Grafana Cloud (log tecnici), Raspberry Pi con
+Coolify (server, in Italia). Per i fornitori statunitensi indicare in `Safeguards` il Data Privacy
+Framework o le clausole contrattuali standard.
+
 ## File
 
 ```go
@@ -223,6 +257,7 @@ Versioni: semver con tag `vX.Y.Z`. Fino a `v1` le API possono cambiare tra versi
 
 ## Versioni
 
+- **v0.5.0**: `privacyx` (esportazione, cancellazione, pseudonimi, conservazione, informativa) e `mongox.EnsureRetention`.
 - **v0.4.0**: `logx`, `authx/session`, `oauthx`, `authx/onetime`, `authx/lockout` (solo libreria standard, nessuna dipendenza nuova).
 - **v0.3.0** (+ `storagex/s3/v0.1.0`): `storagex`, `authx/totp`, modulo `storagex/s3`.
 - **v0.2.0**: `mailx`, `notifyx`, `mw.RealIP`, `mw.Recover`, `CORSOptions.RejectDisallowedPreflight`;
