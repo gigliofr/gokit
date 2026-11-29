@@ -2,6 +2,7 @@ package mongox
 
 import (
 	"context"
+	"github.com/gigliofr/gokit/privacyx"
 	"os"
 	"strings"
 	"testing"
@@ -60,4 +61,12 @@ func TestIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = db.Drop(ctx)
+}
+
+func TestEnsureRetentionRejectsInvalidRulesBeforeTouchingDB(t *testing.T) {
+	// db nil: una regola non valida deve fermarsi prima di qualunque chiamata.
+	err := EnsureRetention(context.Background(), nil, privacyx.Retention{Collection: "audit", Field: "created_at", After: time.Minute})
+	if err == nil {
+		t.Fatal("regola con durata troppo breve accettata")
+	}
 }

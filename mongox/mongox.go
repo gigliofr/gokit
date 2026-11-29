@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gigliofr/gokit/privacyx"
+	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 	"go.mongodb.org/mongo-driver/mongo/readpref"
@@ -98,6 +100,33 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database, idx Indexes) error {
 		}
 		if _, err := db.Collection(coll).Indexes().CreateMany(ctx, models); err != nil {
 			return fmt.Errorf("mongox: indici su %s: %w", coll, err)
+		}
+	}
+	return nil
+}
+
+// EnsureRetention crea un indice TTL per ogni regola: MongoDB cancella da solo i
+// documenti quando il campo data indicato è più vecchio della durata. Se esiste
+// già un indice TTL sullo stesso campo con durata diversa, lo aggiorna (collMod).
+func EnsureRetention(ctx context.Context, db *mongo.Database, rules ...privacyx.Retention) error {
+	for _, r := range rules {
+		if err := r.Validate(); err != nil {
+			return err
+		}
+		secs := int32(r.After / time.Second)
+		name := "ttl_" + r.Field
+		model := mongo.IndexModel{
+			Keys:    bson.D{{Key: r.Field, Value: 1}},
+			Options: options.Index().SetName(name).SetExpireAfterSeconds(secs),
+		}
+		_, err := db.Collection(r.Collection).Indexes().CreateOne(ctx, model)
+		if err == nil {
+			continue
+		}
+		// Indice già presente con un'altra durata: si aggiorna senza ricrearlo.
+		cmd := bson.D{{Key: "collMod", Value: r.Collection}, {Key: "index", Value: bson.D{{Key: "name", Value: name}, {Key: "expireAfterSeconds", Value: secs}}}}
+		if err2 := db.RunCommand(ctx, cmd).Err(); err2 != nil {
+			return fmt.Errorf("mongox: conservazione di %s.%s: %w", r.Collection, r.Field, err)
 		}
 	}
 	return nil

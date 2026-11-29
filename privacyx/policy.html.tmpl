@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informativa privacy · {{.App}}</title>
+<style>
+  body { font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; color: #1f2328; }
+  h1 { font-size: 1.6rem; } h2 { font-size: 1.15rem; margin-top: 2rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+  th, td { text-align: left; vertical-align: top; padding: .4rem .5rem; border-bottom: 1px solid #d0d7de; }
+  .muted { color: #59636e; font-size: .9rem; }
+  @media (prefers-color-scheme: dark) { body { background: #0d1117; color: #e6edf3; } th, td { border-color: #30363d; } .muted { color: #9198a1; } a { color: #4493f8; } }
+</style>
+</head>
+<body>
+<h1>Informativa sul trattamento dei dati personali</h1>
+<p>Questa informativa spiega come {{.App}}{{if .URL}} (<a href="{{.URL}}">{{.URL}}</a>){{end}} tratta i tuoi dati personali, ai sensi degli articoli 13 e 14 del Regolamento (UE) 2016/679 (GDPR).</p>
+
+<h2>Titolare del trattamento</h2>
+<p>{{.Controller.Name}}{{if .Controller.Address}}, {{.Controller.Address}}{{end}}. Contatto: <a href="mailto:{{.Controller.Email}}">{{.Controller.Email}}</a>.</p>
+{{with .Processor}}<p>La piattaforma è gestita per conto del titolare da {{.Name}}{{if .Address}}, {{.Address}}{{end}}, in qualità di responsabile del trattamento (art. 28 GDPR){{if .Email}}, contattabile a <a href="mailto:{{.Email}}">{{.Email}}</a>{{end}}.</p>{{end}}
+{{if .DPOContact}}<p>Responsabile della protezione dei dati: {{.DPOContact}}.</p>{{end}}
+
+{{if .Data}}<h2>Quali dati trattiamo</h2>
+<ul>{{range .Data}}<li>{{.}}</li>{{end}}</ul>{{end}}
+
+<h2>Perché li trattiamo</h2>
+<table>
+<tr><th>Finalità</th><th>Base giuridica</th></tr>
+{{range .Purposes}}<tr><td>{{.What}}</td><td>{{.LegalBasis}}</td></tr>
+{{end}}</table>
+
+{{if .Recipients}}<h2>A chi li comunichiamo</h2>
+<p>I dati sono trattati da fornitori che agiscono come responsabili del trattamento, solo per erogare il servizio.</p>
+<table>
+<tr><th>Fornitore</th><th>Attività</th><th>Paese</th></tr>
+{{range .Recipients}}<tr><td>{{.Name}}</td><td>{{.Role}}</td><td>{{.Country}}{{if .Safeguards}}<br><span class="muted">Trasferimento tutelato da: {{.Safeguards}}</span>{{end}}</td></tr>
+{{end}}</table>
+<p>I dati non sono venduti né usati per pubblicità.</p>{{end}}
+
+{{if .Retention}}<h2>Per quanto tempo li conserviamo</h2>
+<table>
+<tr><th>Dati</th><th>Conservazione</th></tr>
+{{range .Retention}}<tr><td>{{.What}}</td><td>{{.Period}}</td></tr>
+{{end}}</table>{{end}}
+
+{{if .Cookies}}<h2>Cookie e dati nel browser</h2>
+<table>
+<tr><th>Nome</th><th>A cosa serve</th><th>Durata</th><th>Tipo</th></tr>
+{{range .Cookies}}<tr><td><code>{{.Name}}</code></td><td>{{.Purpose}}</td><td>{{.Duration}}</td><td>{{if .Technical}}tecnico, non richiede consenso{{else}}richiede il tuo consenso{{end}}</td></tr>
+{{end}}</table>{{end}}
+
+<h2>I tuoi diritti</h2>
+<p>Puoi chiedere in ogni momento di accedere ai tuoi dati, correggerli, cancellarli, limitarne il trattamento, opporti al trattamento e riceverli in un formato leggibile da un computer (articoli 15-22 GDPR). Se il trattamento si basa sul consenso, puoi revocarlo senza conseguenze sui trattamenti già fatti.</p>
+{{if or .ExportURL .DeleteURL}}<ul>
+{{if .ExportURL}}<li>Scarica i tuoi dati: <a href="{{.ExportURL}}">{{.ExportURL}}</a></li>{{end}}
+{{if .DeleteURL}}<li>Elimina il tuo account: <a href="{{.DeleteURL}}">{{.DeleteURL}}</a></li>{{end}}
+</ul>{{end}}
+<p>Per tutte le richieste scrivi a <a href="mailto:{{.Controller.Email}}">{{.Controller.Email}}</a>: rispondiamo entro un mese. Hai anche il diritto di presentare reclamo al Garante per la protezione dei dati personali (<a href="https://www.garanteprivacy.it">www.garanteprivacy.it</a>).</p>
+
+<p class="muted">Ultimo aggiornamento: {{.UpdatedAt}}.</p>
+</body>
+</html>
