@@ -26,6 +26,7 @@ Ogni sottopackage è indipendente: si importa solo ciò che serve e si compilano
 | `oauthx` | `Provider` estendibile, `Google`, `Discord`, `GitHub`, `NewOIDC`/`DiscoverOIDC` (qualunque IdP OpenID Connect), `NewOAuth2` (provider solo OAuth2), `Flow` (PKCE + state firmato), `ProvidersFromEnv` | `adapters/identity/oauth.go` di heroquest-studio |
 | `authx/onetime` | link monouso hashati con scopo e scadenza (`VerifyEmail`, `ResetPassword`, `Invite`, `MagicLink`), `Store` con `Take` atomico, `Memory` | i token di reset/verifica di mana-wise e visto-easy |
 | `authx/lockout` | blocco dell'account dopo N fallimenti con raddoppio fino a 24h | il `Limiter` dei login di heroquest-studio |
+| `contentx` | client di [content-hub](https://github.com/gigliofr/content-hub): pagine, template email e banner con cache, ETag, copia vecchia se il CMS non risponde e snapshot `go:embed`; `Email.Render` | i testi legali e i template email scritti nel codice delle app |
 | `privacyx` | `Registry` per esportazione dei dati (`Export`, `ExportHandler`) e cancellazione a passi (`Erase`, `EraseAll`), `Pseudonym` per i dati da conservare senza identità, `Retention`, `Policy`/`RenderPolicy` (pagina di informativa artt. 13-14) | le pagine privacy scritte a mano, gli export e le cancellazioni assenti o parziali |
 
 ## Esempi
@@ -229,6 +230,31 @@ uploadURL, exp, err := p.PresignPut(ctx, s3.Key("pratiche", id, "documenti", nom
 Go 1.22 (heroquest-studio, mana-wise) possono aggiornare gokit senza cambiare toolchain.
 I suoi tag hanno il prefisso della cartella: `storagex/s3/v0.1.0`.
 
+## Contenuti (content-hub)
+
+Pagine legali, FAQ, template email e banner si gestiscono su content-hub e si leggono con `contentx`:
+
+```go
+//go:embed content/snapshot.json
+var snapshot []byte
+
+cms := contentx.New(contentx.Options{
+	BaseURL:  envx.String("CONTENT_HUB_URL", ""), // vuoto = solo snapshot
+	Space:    "visto-easy",
+	Key:      envx.String("CONTENT_HUB_KEY", ""),
+	Fallback: snapshot,
+})
+page, err := cms.Page(ctx, "privacy", "it")       // page.SafeHTML() in html/template
+mail, err := cms.Email(ctx, "verifica-email", "it")
+msg, err := mail.Render(map[string]string{"Nome": "Ada", "Link": link})
+err = sender.Send(to, msg.Subject, msg.Text, msg.HTML)
+banners, err := cms.Snippets(ctx, "it")             // solo quelli attivi adesso
+```
+
+Entro il TTL (5 minuti) risponde dalla cache, poi rivalida con `If-None-Match`. Se content-hub
+non risponde usa l'ultima copia letta o lo snapshot: l'app non si ferma mai per colpa del CMS.
+`contentx.ErrNotFound` indica un contenuto inesistente o ritirato.
+
 ## IP del client dietro proxy
 
 `httpx.ClientIP(r, true)` e `mw.RealIP` usano `CF-Connecting-IP` (Cloudflare) e poi
@@ -258,6 +284,7 @@ Versioni: semver con tag `vX.Y.Z`. Fino a `v1` le API possono cambiare tra versi
 
 ## Versioni
 
+- **v0.6.0**: `contentx` (client di content-hub, solo libreria standard).
 - **v0.5.0**: `privacyx` (esportazione, cancellazione, pseudonimi, conservazione, informativa) e `mongox.EnsureRetention`.
 - **v0.4.0**: `logx`, `authx/session`, `oauthx`, `authx/onetime`, `authx/lockout` (solo libreria standard, nessuna dipendenza nuova).
 - **v0.3.0** (+ `storagex/s3/v0.1.0`): `storagex`, `authx/totp`, modulo `storagex/s3`.
