@@ -17,6 +17,7 @@
 //   - privacyx: diritti GDPR (export, cancellazione), pseudonimi, conservazione, informativa
 //   - mailx:  email via Resend o SMTP
 //   - notifyx: Telegram e avvisi operativi
+//   - contentx: pagine, template email e banner da content-hub, con cache e copia di riserva
 //   - storagex: file locali con nomi sicuri e scrittura atomica
 //     (il modulo separato storagex/s3 firma gli URL S3/MinIO)
 package gokit
