@@ -1,6 +1,6 @@
 # gokit
 
-Librerie Go condivise dai progetti **heroquest-studio**, **mana-wise**, **qr-menu**, **quota-zero** e **visto-easy**.
+Librerie Go condivise dai progetti **heroquest-studio**, **mana-wise**, **qr-menu**, **quota-zero**, **visto-easy** e **dev-folio**.
 Raccolgono le logiche che finora erano state riscritte, con piccole differenze, in ogni progetto.
 
 ```
@@ -219,6 +219,7 @@ Versioni: semver con tag `vX.Y.Z`. Fino a `v1` le API possono cambiare tra versi
 | heroquest-studio | envx, httpx, mongox, mw, notifyx, storagex |
 | mana-wise | mailx, mongox, mw (RealIP), notifyx — JWT e formato errori restano propri (contratto API) |
 | qr-menu | httpx, mongox, notifyx |
+| dev-folio | envx, httpx, mongox, mw, authx, authx/session, authx/lockout, logx, mailx, notifyx, oauthx, storagex |
 
 
 ## Versioni
