@@ -28,6 +28,7 @@ Ogni sottopackage è indipendente: si importa solo ciò che serve e si compilano
 | `authx/lockout` | blocco dell'account dopo N fallimenti con raddoppio fino a 24h | il `Limiter` dei login di heroquest-studio |
 | `contentx` | client di [content-hub](https://github.com/gigliofr/content-hub): pagine, template email e banner con cache, ETag, copia vecchia se il CMS non risponde e snapshot `go:embed`; `Email.Render` | i testi legali e i template email scritti nel codice delle app |
 | `privacyx` | `Registry` per esportazione dei dati (`Export`, `ExportHandler`) e cancellazione a passi (`Erase`, `EraseAll`), `Pseudonym` per i dati da conservare senza identità, `Retention`, `Policy`/`RenderPolicy` (pagina di informativa artt. 13-14) | le pagine privacy scritte a mano, gli export e le cancellazioni assenti o parziali |
+| `analyticsx` | `FromEnv`/`New`, `Middleware` (visite alle pagine HTML, esclusi API, asset, bot, prefetch e frammenti htmx), `Track` (eventi personalizzati), `Flush`, `Close`; invio a blocchi in background verso [site-analytics](https://github.com/gigliofr/site-analytics), senza cookie | le analytics separate per progetto |
 
 ## Esempi
 
