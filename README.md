@@ -280,11 +280,14 @@ Versioni: semver con tag `vX.Y.Z`. Fino a `v1` le API possono cambiare tra versi
 | heroquest-studio | envx, httpx, mongox, mw, notifyx, storagex |
 | mana-wise | mailx, mongox, mw (RealIP), notifyx — JWT e formato errori restano propri (contratto API) |
 | qr-menu | httpx, mongox, notifyx |
+| gokit-starter | il modello per i progetti nuovi: envx, logx, httpx, mw, mongox, mailx, notifyx, authx, authx/session, authx/lockout, privacyx |
 | dev-folio | envx, httpx, mongox, mw, authx, authx/session, authx/lockout, logx, mailx, notifyx, oauthx, storagex |
 
 
 ## Versioni
 
+- **v0.7.1**: Go 1.26; aggiornate le dipendenze con correzioni di sicurezza (x/crypto, x/net, x/text, compress; nel modulo `storagex/s3` minio-go v7.4.1).
+- **v0.7.0**: `analyticsx` (visite ed eventi verso site-analytics, senza cookie).
 - **v0.6.0**: `contentx` (client di content-hub, solo libreria standard).
 - **v0.5.0**: `privacyx` (esportazione, cancellazione, pseudonimi, conservazione, informativa) e `mongox.EnsureRetention`.
 - **v0.4.0**: `logx`, `authx/session`, `oauthx`, `authx/onetime`, `authx/lockout` (solo libreria standard, nessuna dipendenza nuova).
