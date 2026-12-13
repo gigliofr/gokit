@@ -51,6 +51,9 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Vulnerabilità note (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
   s3:
     name: storagex/s3 (modulo separato, Go 1.23)
     runs-on: ubuntu-latest
@@ -75,3 +78,6 @@ jobs:
 
       - name: Vet
         run: go vet ./...
+
+      - name: Vulnerabilità note (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
