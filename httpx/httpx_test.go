@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -83,14 +84,47 @@ func TestBearerAndClientIP(t *testing.T) {
 		t.Fatalf("XFF deve usare l'ultimo IP (aggiunto dal proxy): %s", ClientIP(r, true))
 	}
 	r.Header.Set("CF-Connecting-IP", "203.0.113.50")
+	if ClientIP(r, true) != "10.0.0.2" {
+		t.Fatal("CF-Connecting-IP va ignorato se la richiesta non arriva da Cloudflare")
+	}
+	r.Header.Set("X-Forwarded-For", "1.2.3.4, 162.158.10.20")
 	if ClientIP(r, true) != "203.0.113.50" {
-		t.Fatal("CF-Connecting-IP ha la precedenza")
+		t.Fatal("da un IP Cloudflare CF-Connecting-IP ha la precedenza")
+	}
+	r.Header.Set("X-Forwarded-For", "2a06:98c0:3600::103")
+	if ClientIP(r, true) != "203.0.113.50" {
+		t.Fatal("da un IPv6 Cloudflare CF-Connecting-IP ha la precedenza")
 	}
 	r.Header.Del("CF-Connecting-IP")
 	r.Header.Del("X-Forwarded-For")
 	r.Header.Set("X-Real-IP", "198.51.100.1")
 	if ClientIP(r, true) != "198.51.100.1" {
 		t.Fatal("X-Real-IP")
+	}
+}
+
+// Chi raggiunge direttamente l'origine non deve poter scegliere l'IP con CF-Connecting-IP.
+func TestClientIPIgnoresCFHeaderWithoutCloudflare(t *testing.T) {
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "192.0.2.7:5555"
+	r.Header.Set("CF-Connecting-IP", "203.0.113.9")
+	if got := ClientIP(r, true); got != "192.0.2.7" {
+		t.Fatalf("senza proxy: %s, atteso RemoteAddr", got)
+	}
+	r.RemoteAddr = "162.158.1.1:443" // Cloudflare collegato direttamente all'app
+	if got := ClientIP(r, true); got != "203.0.113.9" {
+		t.Fatalf("Cloudflare diretto: %s, atteso CF-Connecting-IP", got)
+	}
+}
+
+func TestIsCloudflare(t *testing.T) {
+	for ip, want := range map[string]bool{
+		"104.16.1.1": true, "172.67.188.169": true, "::ffff:162.158.0.1": true, "2606:4700::1": true,
+		"151.60.169.159": false, "10.0.0.2": false, "2001:db8::1": false,
+	} {
+		if got := IsCloudflare(netip.MustParseAddr(ip)); got != want {
+			t.Errorf("IsCloudflare(%s) = %v, atteso %v", ip, got, want)
+		}
 	}
 }
 

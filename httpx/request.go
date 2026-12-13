@@ -3,6 +3,7 @@ package httpx
 import (
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 )
 
@@ -20,31 +21,25 @@ func BearerToken(r *http.Request) string {
 // Con trustProxy=false usa solo RemoteAddr (corretto senza proxy davanti o dopo
 // mw.RealIP, che riscrive RemoteAddr).
 //
-// Con trustProxy=true, in ordine:
-//  1. CF-Connecting-IP, impostato da Cloudflare (che sovrascrive quello del client);
-//  2. l'ultimo IP valido di X-Forwarded-For, cioè quello aggiunto dal proxy più
-//     vicino: i primi valori della lista li scrive il client e sono falsificabili;
-//  3. X-Real-IP;
-//  4. RemoteAddr.
+// Con trustProxy=true parte dall'IP che si è collegato al proxy (Traefik di Coolify):
+// l'ultimo valore valido di X-Forwarded-For, perché i precedenti li scrive il client,
+// oppure X-Real-IP, oppure RemoteAddr. Se quell'IP appartiene a Cloudflare
+// (IsCloudflare) restituisce CF-Connecting-IP; altrimenti restituisce l'IP stesso.
 //
-// Abilitarlo solo se l'app è raggiungibile esclusivamente tramite il proxy
-// (Cloudflare → Traefik di Coolify): chi la raggiunge direttamente può
-// impostare questi header a piacere.
+// CF-Connecting-IP non viene mai accettato da chi non è Cloudflare: se l'origine è
+// raggiungibile anche direttamente (porte del proxy aperte su Internet), chiunque
+// potrebbe impostarlo a piacere e aggirare i limiti di frequenza basati sull'IP.
+// Resta necessario che il proxy davanti all'app sovrascriva X-Forwarded-For con l'IP
+// reale (comportamento predefinito di Traefik senza forwardedHeaders.trustedIPs).
 func ClientIP(r *http.Request, trustProxy bool) string {
 	if trustProxy {
-		if ip := net.ParseIP(strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))); ip != nil {
-			return ip.String()
-		}
-		if xff := r.Header.Values("X-Forwarded-For"); len(xff) > 0 {
-			parts := strings.Split(strings.Join(xff, ","), ",")
-			for i := len(parts) - 1; i >= 0; i-- {
-				if ip := net.ParseIP(strings.TrimSpace(parts[i])); ip != nil {
-					return ip.String()
+		if peer, ok := proxyPeer(r); ok {
+			if IsCloudflare(peer) {
+				if cf, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))); err == nil {
+					return cf.Unmap().String()
 				}
 			}
-		}
-		if ip := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))); ip != nil {
-			return ip.String()
+			return peer.Unmap().String()
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -52,4 +47,28 @@ func ClientIP(r *http.Request, trustProxy bool) string {
 		host = r.RemoteAddr
 	}
 	return strings.TrimSpace(host)
+}
+
+// proxyPeer è l'IP che si è collegato al proxy: l'ultimo valore valido di
+// X-Forwarded-For, poi X-Real-IP, poi RemoteAddr.
+func proxyPeer(r *http.Request) (netip.Addr, bool) {
+	if xff := r.Header.Values("X-Forwarded-For"); len(xff) > 0 {
+		parts := strings.Split(strings.Join(xff, ","), ",")
+		for i := len(parts) - 1; i >= 0; i-- {
+			if ip, err := netip.ParseAddr(strings.TrimSpace(parts[i])); err == nil {
+				return ip, true
+			}
+		}
+	}
+	if ip, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-IP"))); err == nil {
+		return ip, true
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if ip, err := netip.ParseAddr(strings.TrimSpace(host)); err == nil {
+		return ip, true
+	}
+	return netip.Addr{}, false
 }

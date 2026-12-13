@@ -120,6 +120,7 @@ func TestMiddlewareFilters(t *testing.T) {
 	h := c.Middleware(mux)
 
 	get(h, "/menu?id=7&utm_source=ig&token=segreto", map[string]string{
+		"X-Forwarded-For":  "162.158.10.20", // la richiesta arriva da Cloudflare
 		"CF-Connecting-IP": "203.0.113.9", "CF-IPCountry": "IT", "Referer": "https://google.com/",
 	})
 	get(h, "/sniff", nil)                                                           // Content-Type ricavato dal contenuto

@@ -258,9 +258,12 @@ non risponde usa l'ultima copia letta o lo snapshot: l'app non si ferma mai per 
 
 ## IP del client dietro proxy
 
-`httpx.ClientIP(r, true)` e `mw.RealIP` usano `CF-Connecting-IP` (Cloudflare) e poi
-l'**ultimo** valore di `X-Forwarded-For`. Il primo valore lo scrive il client: usarlo
+`httpx.ClientIP(r, true)` e `mw.RealIP` partono dall'**ultimo** valore di `X-Forwarded-For`,
+cioè l'IP che si è collegato al proxy. Il primo valore lo scrive il client: usarlo
 (come fa `chi/middleware.RealIP`) permette di aggirare rate limit e blocchi per IP.
+`CF-Connecting-IP` vale solo se quell'IP è di Cloudflare (`httpx.IsCloudflare`): l'origine
+può essere raggiungibile anche direttamente sulle porte di Traefik, e lì chiunque può
+impostare l'header a piacere.
 
 ## Sviluppo
 
@@ -286,6 +289,7 @@ Versioni: semver con tag `vX.Y.Z`. Fino a `v1` le API possono cambiare tra versi
 
 ## Versioni
 
+- **v0.8.0**: `httpx.ClientIP` (e quindi `mw.RealIP`, `logx`, `analyticsx`) accetta `CF-Connecting-IP` solo se la richiesta arriva da un IP di Cloudflare: prima chiunque raggiungesse direttamente l'origine poteva sceglierlo e aggirare i limiti per IP. Nuova `httpx.IsCloudflare`. Con Cloudflare Tunnel il collegamento arriva da `cloudflared`, non da Cloudflare: in quel caso l'IP restituito è quello di `cloudflared`.
 - **v0.7.1**: Go 1.26; aggiornate le dipendenze con correzioni di sicurezza (x/crypto, x/net, x/text, compress; nel modulo `storagex/s3` minio-go v7.4.1).
 - **v0.7.0**: `analyticsx` (visite ed eventi verso site-analytics, senza cookie).
 - **v0.6.0**: `contentx` (client di content-hub, solo libreria standard).
