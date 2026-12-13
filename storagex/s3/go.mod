@@ -2,6 +2,8 @@ module github.com/gigliofr/gokit/storagex/s3
 
 go 1.26.0
 
+toolchain go1.26.12
+
 require github.com/minio/minio-go/v7 v7.4.1
 
 require (
