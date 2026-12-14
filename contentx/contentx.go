@@ -49,6 +49,7 @@ const (
 	KindPage    = "page"
 	KindEmail   = "email"
 	KindSnippet = "snippet"
+	KindPush    = "push"
 )
 
 // ErrNotFound indica che il contenuto non esiste (né su content-hub né nella copia di riserva).
@@ -70,11 +71,11 @@ type Entry struct {
 	// scartato, quindi si può inserire nella pagina così com'è (vedi SafeHTML).
 	HTML string `json:"html,omitempty"`
 
-	// Solo per le email.
+	// Email: oggetto e testo semplice. Push: Text è il corpo della notifica.
 	Subject string `json:"subject,omitempty"`
 	Text    string `json:"text,omitempty"`
 
-	// Solo per i banner (snippet).
+	// Banner (snippet); Link anche nelle push.
 	Level    string     `json:"level,omitempty"` // info | success | warning | danger
 	Link     string     `json:"link,omitempty"`
 	StartsAt *time.Time `json:"startsAt,omitempty"`

@@ -27,7 +27,7 @@ Ogni sottopackage è indipendente: si importa solo ciò che serve e si compilano
 | `oauthx` | `Provider` estendibile, `Google`, `Discord`, `GitHub`, `NewOIDC`/`DiscoverOIDC` (qualunque IdP OpenID Connect), `NewOAuth2` (provider solo OAuth2), `Flow` (PKCE + state firmato), `ProvidersFromEnv` | `adapters/identity/oauth.go` di heroquest-studio |
 | `authx/onetime` | link monouso hashati con scopo e scadenza (`VerifyEmail`, `ResetPassword`, `Invite`, `MagicLink`), `Store` con `Take` atomico, `Memory` | i token di reset/verifica di mana-wise e visto-easy |
 | `authx/lockout` | blocco dell'account dopo N fallimenti con raddoppio fino a 24h | il `Limiter` dei login di heroquest-studio |
-| `contentx` | client di [content-hub](https://github.com/gigliofr/content-hub): pagine, template email e banner con cache, ETag, copia vecchia se il CMS non risponde e snapshot `go:embed`; `Email.Render` | i testi legali e i template email scritti nel codice delle app |
+| `contentx` | client di [content-hub](https://github.com/gigliofr/content-hub): pagine, template email e push e banner con cache, ETag, copia vecchia se il CMS non risponde e snapshot `go:embed`; `Email.Render`, `Push.Render` | i testi legali e i template email scritti nel codice delle app |
 | `privacyx` | `Registry` per esportazione dei dati (`Export`, `ExportHandler`) e cancellazione a passi (`Erase`, `EraseAll`), `Pseudonym` per i dati da conservare senza identità, `Retention`, `Policy`/`RenderPolicy` (pagina di informativa artt. 13-14) | le pagine privacy scritte a mano, gli export e le cancellazioni assenti o parziali |
 | `analyticsx` | `FromEnv`/`New`, `Middleware` (visite alle pagine HTML, esclusi API, asset, bot, prefetch e frammenti htmx), `Track` (eventi personalizzati), `Flush`, `Close`; invio a blocchi in background verso [site-analytics](https://github.com/gigliofr/site-analytics), senza cookie | le analytics separate per progetto |
 
@@ -116,6 +116,14 @@ httpx.JSON(w, 200, map[string]string{"key": push.PublicKey()})
 // store implementa ListSubscriptions(ctx, userID) e DeleteSubscription(ctx, endpoint)
 res, err := push.Notify(ctx, store, user.ID, pushx.Message{Title: "Nuova rata", Body: "Scade il 31", URL: "/rate"},
 	pushx.SendOptions{Topic: "rata", Urgency: pushx.UrgencyHigh}) // le iscrizioni scadute (404/410) vengono eliminate
+```
+
+I testi stanno su content-hub (tipo `push`: titolo, testo e link con le variabili `{{.X}}`):
+
+```go
+tpl, err := cms.Push(ctx, "nuova-rata", lang)
+n, err := tpl.Render(map[string]string{"Mese": "dicembre", "Link": "/rate/" + id}) // link: solo https:// o /percorso
+res, err := push.Notify(ctx, store, user.ID, pushx.Message{Title: n.Title, Body: n.Body, URL: n.URL, Tag: "rata"})
 ```
 
 | Variabile | Uso |
@@ -316,7 +324,7 @@ Versioni: semver con tag `vX.Y.Z`. Fino a `v1` le API possono cambiare tra versi
 
 ## Versioni
 
-- **v0.9.0**: `pushx` (Web Push con VAPID, estratto da quota-zero) e il comando `pushx/cmd/vapidkeys`. Il subject VAPID viene normalizzato: `webpush-go` antepone da sé `mailto:`, quindi `mailto:x@y` diventava `mailto:mailto:x@y`.
+- **v0.9.0**: `pushx` (Web Push con VAPID, estratto da quota-zero) e il comando `pushx/cmd/vapidkeys`; `contentx.Client.Push` e `Push.Render` per i template push di content-hub (il link risultante deve essere https o un percorso del sito, altrimenti `ErrUnsafeLink`). Il subject VAPID viene normalizzato: `webpush-go` antepone da sé `mailto:`, quindi `mailto:x@y` diventava `mailto:mailto:x@y`.
 - **v0.8.0**: `httpx.ClientIP` (e quindi `mw.RealIP`, `logx`, `analyticsx`) accetta `CF-Connecting-IP` solo se la richiesta arriva da un IP di Cloudflare: prima chiunque raggiungesse direttamente l'origine poteva sceglierlo e aggirare i limiti per IP. Nuova `httpx.IsCloudflare`. Con Cloudflare Tunnel il collegamento arriva da `cloudflared`, non da Cloudflare: in quel caso l'IP restituito è quello di `cloudflared`.
 - **v0.7.1**: Go 1.26; aggiornate le dipendenze con correzioni di sicurezza (x/crypto, x/net, x/text, compress; nel modulo `storagex/s3` minio-go v7.4.1).
 - **v0.7.0**: `analyticsx` (visite ed eventi verso site-analytics, senza cookie).
