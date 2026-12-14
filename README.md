@@ -17,6 +17,7 @@ Ogni sottopackage è indipendente: si importa solo ciò che serve e si compilano
 | `mw`     | `SecurityHeaders`, `CORS` (allowlist con `Vary: Origin`), `RateLimit`/`Limiter` (token bucket per chiave), `RealIP`, `Recover` (con hook per gli avvisi) | i middleware scritti a mano, i rate limiter e `chi/middleware.RealIP` |
 | `authx`  | `TokenManager` generico JWT HS256 access/refresh (verifica algoritmo, scadenza, issuer, tipo; `jti` sui refresh), `HashPassword`, `CheckPassword`, `SecureToken` | i 3 `TokenManager` e gli helper bcrypt |
 | `mailx`  | `Sender` con `Resend` (API HTTP, senza SDK), `SMTP` (STARTTLS o TLS su 465, header anti-injection, Message-ID), `Noop`, `Log`; `FromEnv` sceglie il provider | i 3 client SMTP e l'SDK Resend |
+| `pushx`  | Web Push con VAPID: `FromEnv`, `Send`/`SendAll`, `Notify` su uno `Store` dell'app con pulizia delle iscrizioni scadute, `GenerateKeys` | il dispatcher push di quota-zero |
 | `notifyx`| `Telegram`, `Multi`, `Ops` (avvisi operativi: avvio, arresto, errori, panic, `Watch` sulle dipendenze, con deduplica) | il client Telegram di quota-zero; avvisi prima assenti |
 | `storagex` | interfaccia `Storage`, `Local` (scrittura atomica, limite dimensione, estensioni ammesse), `Policy.SafeName`, `ValidKey`, `NewKey`, `ExtFromMIME` | `localfs` di heroquest-studio e `LocalStorage` di quota-zero |
 | `authx/totp` | `Generate`, `Validate`, `Code` (RFC 6238, compatibile con le app di autenticazione) | `auth/totp.go` di visto-easy |
@@ -99,6 +100,32 @@ dentro l'app (Mongo giù, panic, riavvii). Le variabili `OPS_*` sono separate da
 
 Per creare il bot: @BotFather → `/newbot` → token; aggiungi il bot alla chat o al gruppo,
 scrivi un messaggio e leggi il `chat.id` da `https://api.telegram.org/bot<TOKEN>/getUpdates`.
+
+## Notifiche push
+
+`pushx` invia Web Push firmate con VAPID, senza fornitori esterni (PWA su Chrome, Edge, Firefox,
+Safari iOS 16.4+ installata nella Home). Le iscrizioni restano nel database dell'app.
+
+```go
+push, why := pushx.FromEnv() // nil se mancano le chiavi: tutti i metodi restano utilizzabili
+log.Println(why)
+
+// GET /push/key → applicationServerKey per pushManager.subscribe
+httpx.JSON(w, 200, map[string]string{"key": push.PublicKey()})
+
+// store implementa ListSubscriptions(ctx, userID) e DeleteSubscription(ctx, endpoint)
+res, err := push.Notify(ctx, store, user.ID, pushx.Message{Title: "Nuova rata", Body: "Scade il 31", URL: "/rate"},
+	pushx.SendOptions{Topic: "rata", Urgency: pushx.UrgencyHigh}) // le iscrizioni scadute (404/410) vengono eliminate
+```
+
+| Variabile | Uso |
+|-----------|-----|
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | una coppia per app: `go run github.com/gigliofr/gokit/pushx/cmd/vapidkeys` |
+| `VAPID_SUBJECT` | contatto del gestore, `mailto:admin@example.com` o URL https |
+
+Il service worker riceve `{title, body, url, tag, icon, data}` (esempio nella documentazione del package).
+Decisione e piano (template push in content-hub, dispatcher multi-canale, failover email):
+[content-hub ADR 0002](https://github.com/gigliofr/content-hub/blob/main/docs/adr/0002-notifiche.md).
 
 ## Log
 
@@ -289,6 +316,7 @@ Versioni: semver con tag `vX.Y.Z`. Fino a `v1` le API possono cambiare tra versi
 
 ## Versioni
 
+- **v0.9.0**: `pushx` (Web Push con VAPID, estratto da quota-zero) e il comando `pushx/cmd/vapidkeys`. Il subject VAPID viene normalizzato: `webpush-go` antepone da sé `mailto:`, quindi `mailto:x@y` diventava `mailto:mailto:x@y`.
 - **v0.8.0**: `httpx.ClientIP` (e quindi `mw.RealIP`, `logx`, `analyticsx`) accetta `CF-Connecting-IP` solo se la richiesta arriva da un IP di Cloudflare: prima chiunque raggiungesse direttamente l'origine poteva sceglierlo e aggirare i limiti per IP. Nuova `httpx.IsCloudflare`. Con Cloudflare Tunnel il collegamento arriva da `cloudflared`, non da Cloudflare: in quel caso l'IP restituito è quello di `cloudflared`.
 - **v0.7.1**: Go 1.26; aggiornate le dipendenze con correzioni di sicurezza (x/crypto, x/net, x/text, compress; nel modulo `storagex/s3` minio-go v7.4.1).
 - **v0.7.0**: `analyticsx` (visite ed eventi verso site-analytics, senza cookie).
