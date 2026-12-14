@@ -18,7 +18,7 @@ Ogni sottopackage è indipendente: si importa solo ciò che serve e si compilano
 | `authx`  | `TokenManager` generico JWT HS256 access/refresh (verifica algoritmo, scadenza, issuer, tipo; `jti` sui refresh), `HashPassword`, `CheckPassword`, `SecureToken` | i 3 `TokenManager` e gli helper bcrypt |
 | `mailx`  | `Sender` con `Resend` (API HTTP, senza SDK), `SMTP` (STARTTLS o TLS su 465, header anti-injection, Message-ID), `Noop`, `Log`; `FromEnv` sceglie il provider | i 3 client SMTP e l'SDK Resend |
 | `pushx`  | Web Push con VAPID: `FromEnv`, `Send`/`SendAll`, `Notify` su uno `Store` dell'app con pulizia delle iscrizioni scadute, `GenerateKeys` | il dispatcher push di quota-zero |
-| `notifyx`| `Telegram`, `Multi`, `Ops` (avvisi operativi: avvio, arresto, errori, panic, `Watch` sulle dipendenze, con deduplica) | il client Telegram di quota-zero; avvisi prima assenti |
+| `notifyx`| `Telegram`, `Multi`, `Ops` (avvisi operativi: avvio, arresto, errori, panic, `Watch` sulle dipendenze, con deduplica), `Dispatcher` (un evento su email, push, in-app e gruppo con i template di content-hub e le preferenze del destinatario) | il client Telegram e il dispatcher di quota-zero; avvisi prima assenti |
 | `storagex` | interfaccia `Storage`, `Local` (scrittura atomica, limite dimensione, estensioni ammesse), `Policy.SafeName`, `ValidKey`, `NewKey`, `ExtFromMIME` | `localfs` di heroquest-studio e `LocalStorage` di quota-zero |
 | `authx/totp` | `Generate`, `Validate`, `Code` (RFC 6238, compatibile con le app di autenticazione) | `auth/totp.go` di visto-easy |
 | `storagex/s3` | **modulo separato** (richiede Go 1.23): `Presigner` per URL firmati di upload/download su S3/MinIO, `ConfigFromEnv`, `Key`, `SafeFileName` | `storage/presign.go` di visto-easy |
@@ -134,6 +134,40 @@ res, err := push.Notify(ctx, store, user.ID, pushx.Message{Title: n.Title, Body:
 Il service worker riceve `{title, body, url, tag, icon, data}` (esempio nella documentazione del package).
 Decisione e piano (template push in content-hub, dispatcher multi-canale, failover email):
 [content-hub ADR 0002](https://github.com/gigliofr/content-hub/blob/main/docs/adr/0002-notifiche.md).
+
+
+## Notifiche agli utenti (dispatcher)
+
+`notifyx.Dispatcher` consegna un evento su tutti i canali scelti dal destinatario. I testi vengono da
+content-hub: per l'evento `nuova-rata` si usano l'email e la push con slug `nuova-rata` (basta averne una).
+Push, in-app e gruppo usano il template push; ogni canale è indipendente e un errore non ferma gli altri.
+
+```go
+d := &notifyx.Dispatcher{
+	Templates: cms,    // *contentx.Client
+	Mailer:    mailer, // mailx.FromEnv
+	Push: func(ctx context.Context, userID string, m notifyx.Message) error {
+		_, err := push.Notify(ctx, subs, userID, pushx.Message{Title: m.Title, Body: m.Body, URL: m.URL, Tag: m.Event})
+		return err
+	},
+	InApp: func(ctx context.Context, userID string, m notifyx.Message) error { return store.AddNotification(ctx, userID, m) },
+	Group: notifyx.TelegramFromEnv(""), // facoltativo: gruppo Telegram degli utenti
+}
+
+r := d.Notify(ctx, notifyx.Recipient{
+	UserID: u.ID, Email: u.Email, Locale: u.Lang,
+	Prefs: notifyx.Prefs{Email: u.Prefs.Email, Push: u.Prefs.Push, InApp: true},
+}, "nuova-rata", map[string]string{"Nome": u.Name, "Mese": "dicembre", "ID": rata.ID})
+if r.Err != nil {
+	log.Warn("notifica", "evento", "nuova-rata", "inviata", r.Sent, "err", r.Err) // l'errore non contiene l'email
+}
+
+d.NotifyAll(ctx, condomini, "nuova-rata", func(r notifyx.Recipient) any { return dati[r.UserID] }) // 4 alla volta
+_ = d.SendGroup(ctx, "nuova-rata", map[string]string{"Mese": "dicembre", "ID": rata.ID})
+```
+
+`Notify` è sincrono: per non rallentare la risposta HTTP chiamalo in una goroutine con
+`context.WithoutCancel(ctx)` e un timeout. `ErrNoTemplate` indica un evento senza né email né push su content-hub.
 
 ## Log
 
@@ -324,7 +358,7 @@ Versioni: semver con tag `vX.Y.Z`. Fino a `v1` le API possono cambiare tra versi
 
 ## Versioni
 
-- **v0.9.0**: `pushx` (Web Push con VAPID, estratto da quota-zero) e il comando `pushx/cmd/vapidkeys`; `contentx.Client.Push` e `Push.Render` per i template push di content-hub (il link risultante deve essere https o un percorso del sito, altrimenti `ErrUnsafeLink`). Il subject VAPID viene normalizzato: `webpush-go` antepone da sé `mailto:`, quindi `mailto:x@y` diventava `mailto:mailto:x@y`.
+- **v0.9.0**: `pushx` (Web Push con VAPID, estratto da quota-zero) e il comando `pushx/cmd/vapidkeys`; `contentx.Client.Push` e `Push.Render` per i template push di content-hub (il link risultante deve essere https o un percorso del sito, altrimenti `ErrUnsafeLink`). `notifyx.Dispatcher`: un evento su email, push, in-app e gruppo con i template di content-hub, le preferenze e la lingua del destinatario. Il subject VAPID viene normalizzato: `webpush-go` antepone da sé `mailto:`, quindi `mailto:x@y` diventava `mailto:mailto:x@y`.
 - **v0.8.0**: `httpx.ClientIP` (e quindi `mw.RealIP`, `logx`, `analyticsx`) accetta `CF-Connecting-IP` solo se la richiesta arriva da un IP di Cloudflare: prima chiunque raggiungesse direttamente l'origine poteva sceglierlo e aggirare i limiti per IP. Nuova `httpx.IsCloudflare`. Con Cloudflare Tunnel il collegamento arriva da `cloudflared`, non da Cloudflare: in quel caso l'IP restituito è quello di `cloudflared`.
 - **v0.7.1**: Go 1.26; aggiornate le dipendenze con correzioni di sicurezza (x/crypto, x/net, x/text, compress; nel modulo `storagex/s3` minio-go v7.4.1).
 - **v0.7.0**: `analyticsx` (visite ed eventi verso site-analytics, senza cookie).
