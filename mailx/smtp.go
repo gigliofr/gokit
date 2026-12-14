@@ -46,7 +46,7 @@ func (s *SMTP) Send(to, subject, textBody, htmlBody string) error {
 	}
 	toAddr, err := mail.ParseAddress(m.to)
 	if err != nil {
-		return fmt.Errorf("smtp: destinatario non valido: %w", err)
+		return fmt.Errorf("smtp: destinatario non valido: %w (%w)", ErrInvalidAddress, err)
 	}
 	raw, err := buildMIME(m, fromAddr, toAddr, time.Now())
 	if err != nil {

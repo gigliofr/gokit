@@ -171,9 +171,21 @@ func TestFromEnv(t *testing.T) {
 		t.Fatalf("smtp: %#v", s)
 	}
 	t.Setenv("RESEND_API_KEY", "re_x")
-	s, _ = FromEnv(Options{})
-	if Describe(s) != "resend" || s.(*Resend).From != "no@test.it" {
-		t.Fatalf("resend: %#v", s)
+	s, why := FromEnv(Options{})
+	f, ok := s.(*Failover)
+	if !ok || Describe(s) != "resend → smtp (smtp.test:465)" || f.Senders[0].(*Resend).From != "no@test.it" || !strings.Contains(why, "riserva SMTP") {
+		t.Fatalf("resend + smtp: %s %q", Describe(s), why)
+	}
+	t.Setenv("SMTP_HOST", "")
+	if s, _ = FromEnv(Options{}); Describe(s) != "resend" {
+		t.Fatalf("solo resend: %s", Describe(s))
+	}
+	// Resend senza mittente proprio: con SMTP configurato si usa SMTP.
+	t.Setenv("SMTP_HOST", "smtp.test")
+	t.Setenv("MAIL_FROM", "")
+	t.Setenv("SMTP_FROM", "smtp@test.it")
+	if s, _ = FromEnv(Options{}); Describe(s) != "smtp (smtp.test:465)" {
+		t.Fatalf("resend senza mittente: %s", Describe(s))
 	}
 	_ = strconv.Itoa
 }

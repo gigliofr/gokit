@@ -33,6 +33,8 @@ var (
 	ErrNoRecipient = errors.New("destinatario email obbligatorio")
 	// ErrEmptyBody indica che sia il testo sia l'HTML sono vuoti.
 	ErrEmptyBody = errors.New("corpo dell'email vuoto")
+	// ErrInvalidAddress indica un mittente o un destinatario non valido.
+	ErrInvalidAddress = errors.New("indirizzo email non valido")
 )
 
 // message è l'email normalizzata e validata, pronta per il provider.
@@ -46,7 +48,7 @@ func (o Options) prepare(to, subject, textBody, htmlBody string) (message, error
 		return message{}, ErrNoRecipient
 	}
 	if hasCRLF(to) || hasCRLF(o.From) {
-		return message{}, errors.New("indirizzo email non valido")
+		return message{}, ErrInvalidAddress
 	}
 	subject = strings.TrimSpace(subject)
 	if subject == "" {
@@ -114,6 +116,12 @@ func Describe(s Sender) string {
 		return "resend"
 	case *SMTP:
 		return fmt.Sprintf("smtp (%s:%d)", v.Host, v.Port)
+	case *Failover:
+		names := make([]string, 0, len(v.Senders))
+		for _, s := range v.Senders {
+			names = append(names, Describe(s))
+		}
+		return strings.Join(names, " → ")
 	case Log:
 		return "log"
 	case Noop, nil:
