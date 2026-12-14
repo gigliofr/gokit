@@ -16,7 +16,7 @@ Ogni sottopackage è indipendente: si importa solo ciò che serve e si compilano
 | `httpx`  | `JSON`, `Error`, `ErrorCode`, `Decode` (limite 1 MiB, campi sconosciuti rifiutati), `BearerToken`, `ClientIP`, `NewServer` (timeout anti-slowloris), `Run` (graceful shutdown) | `writeJSON`/`writeErr`/`decodeJSON`/`extractBearer` e avvio server |
 | `mw`     | `SecurityHeaders`, `CORS` (allowlist con `Vary: Origin`), `RateLimit`/`Limiter` (token bucket per chiave), `RealIP`, `Recover` (con hook per gli avvisi) | i middleware scritti a mano, i rate limiter e `chi/middleware.RealIP` |
 | `authx`  | `TokenManager` generico JWT HS256 access/refresh (verifica algoritmo, scadenza, issuer, tipo; `jti` sui refresh), `HashPassword`, `CheckPassword`, `SecureToken` | i 3 `TokenManager` e gli helper bcrypt |
-| `mailx`  | `Sender` con `Resend` (API HTTP, senza SDK), `SMTP` (STARTTLS o TLS su 465, header anti-injection, Message-ID), `Noop`, `Log`; `FromEnv` sceglie il provider | i 3 client SMTP e l'SDK Resend |
+| `mailx`  | `Sender` con `Resend` (API HTTP, senza SDK), `SMTP` (STARTTLS o TLS su 465, header anti-injection, Message-ID), `Noop`, `Log`, `Failover` (provider di riserva con attesa per quello che fallisce); `FromEnv` sceglie il provider | i 3 client SMTP e l'SDK Resend |
 | `pushx`  | Web Push con VAPID: `FromEnv`, `Send`/`SendAll`, `Notify` su uno `Store` dell'app con pulizia delle iscrizioni scadute, `GenerateKeys` | il dispatcher push di quota-zero |
 | `notifyx`| `Telegram`, `Multi`, `Ops` (avvisi operativi: avvio, arresto, errori, panic, `Watch` sulle dipendenze, con deduplica), `Dispatcher` (un evento su email, push, in-app e gruppo con i template di content-hub e le preferenze del destinatario) | il client Telegram e il dispatcher di quota-zero; avvisi prima assenti |
 | `storagex` | interfaccia `Storage`, `Local` (scrittura atomica, limite dimensione, estensioni ammesse), `Policy.SafeName`, `ValidKey`, `NewKey`, `ExtFromMIME` | `localfs` di heroquest-studio e `LocalStorage` di quota-zero |
@@ -69,14 +69,27 @@ quindi i token già emessi restano validi dopo la migrazione.
 
 ```go
 mailer, why := mailx.FromEnv(mailx.Options{DefaultSubject: "Notifica", SubjectPrefix: "[MiaApp] "})
-log.Println(why) // "email via Resend" | "email via SMTP host:587" | "email disattivate: ..."
+log.Println(why) // "email via Resend" | "email via SMTP host:587" | "email via Resend, riserva SMTP host:587" | "email disattivate: ..."
 err := mailer.Send("utente@example.com", "Benvenuto", "", "<p>Ciao!</p>") // il testo è ricavato dall'HTML
 ```
 
 | Variabile | Uso |
 |-----------|-----|
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Resend (ha la precedenza) |
-| `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`/`SMTP_PASS`/`SMTP_KEY`, `MAIL_FROM` | SMTP |
+| `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`/`SMTP_PASS`/`SMTP_KEY`, `MAIL_FROM` | SMTP; con Resend configurato diventa la riserva |
+
+Con entrambi configurati `FromEnv` restituisce un `Failover`: se Resend risponde con un errore o ha esaurito
+la quota (piano gratuito: 100 email al giorno, 3.000 al mese) l'email parte via SMTP, e per 5 minuti si usa
+direttamente SMTP prima di riprovare Resend. Come riserva gratuita va bene Brevo (300 email al giorno):
+`SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`, utente e chiave SMTP dal pannello Brevo, mittente verificato
+in `MAIL_FROM` (o `SMTP_FROM`, se diverso da quello di Resend in `RESEND_FROM_EMAIL`).
+Destinatario o corpo non validi non passano alla riserva: fallirebbero anche lì.
+
+```go
+f := mailx.NewFailover(resend, smtp)                                   // o costruito a mano
+// avviso quando si passa alla riserva; l'errore può contenere il destinatario, quindi resta nel log
+f.OnError = func(p string, err error) { ops.Error("mailx-"+p, "Email: "+p+" non disponibile, uso la riserva", nil) }
+```
 
 ## Avvisi operativi e Telegram
 
@@ -358,7 +371,7 @@ Versioni: semver con tag `vX.Y.Z`. Fino a `v1` le API possono cambiare tra versi
 
 ## Versioni
 
-- **v0.9.0**: `pushx` (Web Push con VAPID, estratto da quota-zero) e il comando `pushx/cmd/vapidkeys`; `contentx.Client.Push` e `Push.Render` per i template push di content-hub (il link risultante deve essere https o un percorso del sito, altrimenti `ErrUnsafeLink`). `notifyx.Dispatcher`: un evento su email, push, in-app e gruppo con i template di content-hub, le preferenze e la lingua del destinatario. Il subject VAPID viene normalizzato: `webpush-go` antepone da sé `mailto:`, quindi `mailto:x@y` diventava `mailto:mailto:x@y`.
+- **v0.9.0**: `pushx` (Web Push con VAPID, estratto da quota-zero) e il comando `pushx/cmd/vapidkeys`; `contentx.Client.Push` e `Push.Render` per i template push di content-hub (il link risultante deve essere https o un percorso del sito, altrimenti `ErrUnsafeLink`). `notifyx.Dispatcher`: un evento su email, push, in-app e gruppo con i template di content-hub, le preferenze e la lingua del destinatario. Il subject VAPID viene normalizzato: `webpush-go` antepone da sé `mailto:`, quindi `mailto:x@y` diventava `mailto:mailto:x@y`. `mailx.Failover` e `ErrInvalidAddress`; **cambia `FromEnv`**: con Resend e SMTP entrambi configurati restituisce un failover Resend → SMTP (prima SMTP veniva ignorato), e con `RESEND_API_KEY` senza mittente usa SMTP se configurato invece di disattivare le email.
 - **v0.8.0**: `httpx.ClientIP` (e quindi `mw.RealIP`, `logx`, `analyticsx`) accetta `CF-Connecting-IP` solo se la richiesta arriva da un IP di Cloudflare: prima chiunque raggiungesse direttamente l'origine poteva sceglierlo e aggirare i limiti per IP. Nuova `httpx.IsCloudflare`. Con Cloudflare Tunnel il collegamento arriva da `cloudflared`, non da Cloudflare: in quel caso l'IP restituito è quello di `cloudflared`.
 - **v0.7.1**: Go 1.26; aggiornate le dipendenze con correzioni di sicurezza (x/crypto, x/net, x/text, compress; nel modulo `storagex/s3` minio-go v7.4.1).
 - **v0.7.0**: `analyticsx` (visite ed eventi verso site-analytics, senza cookie).
